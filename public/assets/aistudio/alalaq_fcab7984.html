@@ -1,0 +1,159 @@
+<title>سەرتاشخانەی العلاق</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Kurdish (Sorani) barbershop booking prototype for العلاق. A customer view picks a free hour tomorrow or the day after; a barber view lists who is coming and when. Also called a barber appointment or queue app.">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* one phone column: header, role switch, day switch, hour list */
+:root{--bg:#f3f6f5;--card:#fff;--fg:#14211f;--mute:#5d6d6a;--line:#d7e0de;--accent:#0f6b63;--on:#fff;--red:#a8323a;--n1:#ffe58a;--n2:#aee5b4;--n3:#b9d6ff;--n4:#ffb9bd;--n5:#cfd4d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101716;--card:#19221f;--fg:#e8efed;--mute:#98aaa6;--line:#2b3835;--accent:#4fc2b5;--on:#06201d;--red:#ff8f94;--n1:#5c4a00;--n2:#1d5a2b;--n3:#173f73;--n4:#7a1f27;--n5:#474f52;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101716;--card:#19221f;--fg:#e8efed;--mute:#98aaa6;--line:#2b3835;--accent:#4fc2b5;--on:#06201d;--red:#ff8f94;--n1:#5c4a00;--n2:#1d5a2b;--n3:#173f73;--n4:#7a1f27;--n5:#474f52;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 Vazirmatn,Tahoma,sans-serif}
+.wrap{max-width:460px;margin:0 auto;padding-block:16px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));direction:rtl;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:30px;font-weight:800;color:var(--accent)}
+h2{margin:6px 0 0;font-size:16px}
+p{margin:0;color:var(--mute)}
+.seg{display:flex;gap:6px}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;cursor:pointer}
+#days{flex-wrap:wrap}
+.seg button{flex:1 1 40%}
+button[aria-pressed="true"],.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.grid button{display:flex;flex-direction:column;align-items:center}
+.grid small{font-size:12px}
+.grid.hours{grid-template-columns:repeat(3,1fr)}
+.hours button{padding:6px 2px;font-size:13px}
+input{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:4px}
+.who{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.who span{min-width:0;overflow-wrap:anywhere}
+.del{color:var(--red);padding:2px 10px}
+.row.n1{background:var(--n1)}
+.row.n2{background:var(--n2)}
+.row.n3{background:var(--n3)}
+.row.n4{background:var(--n4)}
+.row.n5{background:var(--n5)}
+.row[class*=' n'] p,.row[class*=' n'] .del{color:var(--fg)}
+#shop{background:linear-gradient(135deg,#0f6b63,#14211f);color:#fff;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+#shop strong{font-size:24px;font-weight:800}
+#msg{color:var(--accent);font-weight:600;min-height:1.6em}
+</style>
+<div class="wrap">
+  <header><h1>العلاق</h1><p id="sub">نۆرەگرتنی سەرتاشین</p></header>
+  <div id="shop" hidden></div>
+  <div class="seg" id="roles"></div>
+  <div class="seg" id="days"></div>
+  <div id="view" style="display:flex;flex-direction:column;gap:10px"></div>
+  <div id="msg" role="status"></div>
+  <p style="font-size:12px">نموونەی تاقیکردنەوە: نۆرەکان تەنها لەسەر ئەم مۆبایلە پاشەکەوت دەبن.</p>
+</div>
+<script>
+const WD=['یەکشەممە','دووشەممە','سێشەممە','چوارشەممە','پێنجشەممە','هەینی','شەممە'];
+const EVERY=[...Array(16)].map((_,i)=>9+i), KEY='alalaq-v1';
+const pad=n=>String(n).padStart(2,'0');
+const all=[0,1,2,3,4,5].map(n=>{const d=new Date();d.setDate(d.getDate()+n);return{key:d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),label:(['ئەمڕۆ','بەیانی','دوو بەیانی'][n]?['ئەمڕۆ','بەیانی','دوو بەیانی'][n]+' · ':'')+WD[d.getDay()]+(n>2?' · '+d.getDate()+'/'+(d.getMonth()+1):'')}});
+const count=()=>state.count||2;
+const cap=()=>state.cap||2;
+const work=()=>state.hours?state.hours.filter(h=>EVERY.includes(h)):EVERY.filter(h=>h<=22);
+const active=()=>state.list.find(b=>state.mine.includes(b.id)&&new Date(new Date(b.day+'T00:00').setHours(b.h))>new Date());
+const label=h=>(h%12||12)+':00 '+(h<12?'بەیانی':h<15?'نیوەڕۆ':h<18?'دوانیوەڕۆ':h<20?'ئێوارە':'شەو');
+let state={list:[],closed:[],mine:[]};
+let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(saved&&saved.list)state=saved;else state.list=[[10,'ئاراس (نموونە)'],[17,'هێمن (نموونە)'],[17,'ڕێبین (نموونە)']].map(([h,name],i)=>({id:'ex'+i,day:all[1].key,h,name,phone:'',addr:''}));
+let role='c',day=all[1].key,draft=null,editing=false,settings=false,info=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}};
+const el=(tag,text,props)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;Object.assign(e,props||{});return e};
+const btn=(text,on,fn,cls)=>{const b=el('button',text,{type:'button',onclick:fn,className:cls||''});if(on!==null)b.setAttribute('aria-pressed',on);return b};
+const at=h=>state.list.filter(b=>b.day===day&&b.h===h);
+const say=t=>document.getElementById('msg').textContent=t;
+function cancel(id){state.list=state.list.filter(b=>b.id!==id);save();say('نۆرەکە هەڵوەشایەوە');render()}
+function who(b,text){const r=el('div',null,{className:'who'});r.append(el('span',text),btn('هەڵوەشاندنەوە',null,()=>cancel(b.id),'del'));return r}
+function book(h){
+  if(!work().includes(h))return;
+  const {name,addr,phone}=state.me;
+  if(at(h).length>=cap())return say('ئەم کاتژمێرە پڕ بووە');
+  if(active())return say('نۆرەت هەیە، سەرەتا هەڵیوەشێنەوە');
+  const id='b'+Date.now();state.list.push({id,day,h,name,addr,phone});state.mine.push(id);save();
+  say('نۆرەکەت گیرا: '+label(h));render();
+}
+function form(V){
+  if(!draft)draft=Object.assign({name:'',addr:'',phone:''},state.me);
+  V.append(el('h2','زانیارییەکانت'),el('p','تەنها جارێک دەینووسیت.'));
+  [['name','ناو','text'],['addr','ناونیشان','text'],['phone','ژمارەی مۆبایل','tel']].forEach(([k,ph,type])=>{const i=el('input',null,{id:k,type,placeholder:ph,value:draft[k],oninput:e=>draft[k]=e.target.value});i.setAttribute('aria-label',ph);V.append(i)});
+  V.append(btn('پاشەکەوتکردن',null,()=>{
+    const me={name:draft.name.trim(),addr:draft.addr.trim(),phone:draft.phone.trim()};
+    if(!me.name||!me.addr||me.phone.length<7)return say('ناو و ناونیشان و ژمارەی مۆبایل بنووسە');
+    state.me=me;editing=false;draft=null;save();say('');render();
+  },'primary'));
+}
+function shopCard(){
+  const box=document.getElementById('shop'),s=state.shop||{};
+  box.replaceChildren();
+  box.hidden=role!=='c'||!(s.name||s.addr||s.phone);
+  if(s.name)box.append(el('strong',s.name));
+  if(s.addr)box.append(el('span','📍 '+s.addr));
+  if(s.phone){const p=el('span','📞 '),n=el('bdi',s.phone,{dir:'ltr'});p.append(n);box.append(p)}
+}
+function shopForm(V){
+  if(!info)info=Object.assign({name:'',addr:'',phone:''},state.shop);
+  V.append(el('h2','زانیاری العلاق'),el('p','ئەمانە لە سەرەوەی ئەپی کڕیار دەردەکەون.'));
+  [['name','ناو','text'],['addr','ناونیشان','text'],['phone','ژمارەی مۆبایل','tel']].forEach(([k,ph,type])=>{const i=el('input',null,{id:'shop-'+k,type,placeholder:ph,value:info[k],oninput:e=>info[k]=e.target.value});i.setAttribute('aria-label',ph);V.append(i)});
+  V.append(btn('پاشەکەوتکردنی زانیاری',null,()=>{state.shop={name:info.name.trim(),addr:info.addr.trim(),phone:info.phone.trim()};info=null;save();say('زانیارییەکان پاشەکەوت کران');render()},'primary'));
+}
+function settingsView(V){
+    const W=work();
+    V.append(btn('→ گەڕانەوە بۆ نۆرەکان',null,()=>{settings=false;info=null;say('');render()}));
+    shopForm(V);
+    const n=count(),step=el('div',null,{className:'row'}),line=el('div',null,{className:'who'});
+    const set=v=>{state.count=v;save();say('کڕیار دەتوانێت بۆ '+v+' ڕۆژ نۆرە بگرێت');render()};
+    const minus=btn('− کەمکردن',null,()=>set(n-1)),plus=btn('+ زیادکردن',null,()=>set(n+1));
+    minus.disabled=n<=1;plus.disabled=n>=5;
+    line.append(minus,el('strong',n+' ڕۆژ'),plus);
+    step.append(el('span','ژمارەی ڕۆژەکانی نۆرەگرتن'),line);V.append(step);
+    const c=cap(),crow=el('div',null,{className:'row'}),cline=el('div',null,{className:'who'});
+    const setCap=v=>{state.cap=v;save();say('هەر کاتژمێرێک '+v+' کەس وەردەگرێت');render()};
+    const less=btn('− کەمکردن',null,()=>setCap(c-1)),more=btn('+ زیادکردن',null,()=>setCap(c+1));
+    less.disabled=c<=1;more.disabled=c>=10;
+    cline.append(less,el('strong',c+' کەس'),more);
+    crow.append(el('span','ژمارەی نۆرە لە هەر کاتژمێرێک'),cline);V.append(crow);
+    V.append(el('h2','کاتەکانی کارکردن'),el('p','پەنجە بنێ بە کاتێک بۆ کردنەوە یان داخستنی. ڕەنگدارەکان کارن.'));
+    const hg=el('div',null,{className:'grid hours'});
+    EVERY.forEach(h=>hg.append(btn(label(h),W.includes(h),()=>{state.hours=W.includes(h)?W.filter(x=>x!==h):[...W,h].sort((a,b)=>a-b);save();say('');render()})));
+    V.append(hg);
+    V.append(el('h2','داخستنی ڕۆژ'),el('p','ڕەنگدارەکان بۆ نۆرە کراوەن.'));
+    all.slice(1,n+1).forEach(d=>{const off=state.closed.includes(d.key);V.append(btn(d.label+(off?' · داخراوە':' · کراوەیە'),!off,()=>{state.closed=off?state.closed.filter(k=>k!==d.key):[...state.closed,d.key];save();render()}))});
+}
+function render(){
+  const R=document.getElementById('roles'),D=document.getElementById('days'),V=document.getElementById('view');
+  R.replaceChildren(btn('کڕیار',role==='c',()=>{role='c';say('');render()}),btn('سەرتاش',role==='b',()=>{role='b';say('');render()}));
+  const signup=role==='c'&&(!state.me||editing);
+  D.hidden=signup||(role==='b'&&settings);
+  const shown=role==='c'?all.slice(1,count()+1):all.filter((d,i)=>i<=count()||state.list.some(b=>b.day===d.key));
+  if(!shown.some(d=>d.key===day))day=all[1].key;
+  D.replaceChildren(...shown.map(d=>btn(d.label,day===d.key,()=>{day=d.key;say('');render()})));
+  V.replaceChildren();
+  shopCard();
+  const closed=state.closed.includes(day),W=work();
+  document.getElementById('sub').textContent='نۆرەگرتنی سەرتاشین'+(W.length?' · '+label(W[0])+' تا '+label(W[W.length-1]+1):'');
+  if(signup)return form(V);
+  if(role==='b'&&settings)return settingsView(V);
+  if(role==='c'){
+    V.append(btn(state.me.name+' · گۆڕینی زانیاری',null,()=>{editing=true;draft=null;say('');render()}));
+    const mine=active();
+    if(mine){const r=el('div',null,{className:'row'});r.append(who(mine,'نۆرەی تۆ: '+all.find(d=>d.key===mine.day).label+'، '+label(mine.h)),el('p','بۆ گرتنی کاتێکی تر، سەرەتا ئەم نۆرەیە هەڵبوەشێنەوە.'));V.append(r)}
+    if(closed){V.append(el('p','سەرتاش ئەم ڕۆژەی نەکردووەتەوە.'));return}
+    V.append(el('h2','پەنجە بنێ بە کاتێک بۆ نۆرەگرتن'));
+    const g=el('div',null,{className:'grid'});
+    W.forEach(h=>{const left=cap()-at(h).length;const b=btn(null,null,()=>book(h));b.disabled=!!mine||left<=0;b.append(el('span',label(h)),el('small',left<=0?'گیراوە':left+' جێگا ماوە'));g.append(b)});
+    V.append(g);
+  }else{
+    V.append(btn('⚙ ڕێکخستن',null,()=>{settings=true;say('');render()}));
+    if(closed)V.append(el('p','ئەم ڕۆژە داخراوە بۆ نۆرەی نوێ.'));
+    V.append(el('h2','کۆی نۆرەکان: '+state.list.filter(b=>b.day===day).length));
+    EVERY.filter(h=>W.includes(h)||at(h).length).forEach(h=>{const r=el('div',null,{className:'row'});r.append(el('strong',label(h)));const l=at(h);if(l.length)r.classList.add('n'+Math.min(l.length,5));l.forEach(b=>r.append(who(b,[b.name,b.addr,b.phone].filter(Boolean).join(' · '))));if(!l.length)r.append(el('p','بەتاڵ'));V.append(r)});
+  }
+}
+render();
+</script>

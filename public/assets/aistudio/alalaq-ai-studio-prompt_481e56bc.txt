@@ -1,0 +1,28 @@
+Build a mobile-first web app (installable PWA) with Firebase (Firestore + Authentication) for ONE barbershop named "العلاق".
+The whole UI is in Kurdish Sorani, right-to-left, font Vazirmatn.
+I am attaching a working HTML prototype (alalaq.html). Keep its design, texts and behaviour, but make the data shared between all phones in real time.
+
+CUSTOMER (main link)
+- First open: ask name, address, phone once. Save them. The customer can edit them later.
+- Top of the screen: a modern read-only card with the barber's name, address and phone from settings.
+- Shows only the bookable days (from tomorrow) and the barber's working hours.
+- One tap on a free hour books it, using the saved details.
+- While the customer has an upcoming booking, all other hours are disabled until they cancel it. They can cancel only their own booking.
+
+BARBER (separate /barber page, Google sign-in, only my Google account is allowed)
+- Main screen shows only bookings: today and the bookable days, with customer name, address, phone, and a cancel button.
+- Hour colours by number of bookings: 1 yellow, 2 green, 3 blue, 4 red, 5 or more grey, empty normal.
+- Settings screen:
+  * shop name, address, phone
+  * number of bookable days: 1 to 5 (default 2)
+  * customers per hour: 1 to 10 (default 2)
+  * working hours: any hourly slot from 9:00 AM to 1:00 AM (default 9:00 AM to 11:00 PM)
+  * open or close a specific day
+
+RULES (important)
+- Time zone: Asia/Baghdad.
+- Never allow more bookings in an hour than the capacity, even if two people tap at the same moment (use a Firestore transaction).
+- Customers must NOT be able to read other customers' names, addresses or phones. They only see how many places are left.
+- Customers use anonymous sign-in. One upcoming booking per customer.
+- Write strict Firestore security rules that enforce all of the above.
+- Remove the example bookings and the customer/barber switch buttons.

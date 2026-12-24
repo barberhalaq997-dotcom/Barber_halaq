@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Public read-only configuration and schedule settings for the العلاق barbershop, editable only by the verified barber.",
+      "type": "object",
+      "properties": {
+        "shopName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Display name of the barbershop shown at the top of the customer screen."
+        },
+        "shopAddr": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Shop street address shown on the customer header card."
+        },
+        "shopPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30,
+          "description": "Shop contact phone number shown on the customer header card."
+        },
+        "bookableDays": {
+          "type": "integer",
+          "description": "Number of bookable days starting from tomorrow (1 to 5, default 2)."
+        },
+        "capacity": {
+          "type": "integer",
+          "description": "Maximum number of customers allowed per hourly slot (1 to 10, default 2)."
+        },
+        "workingHours": {
+          "type": "array",
+          "description": "Sorted list of open hour integers from 9 (9:00 AM) to 24 (12:00 AM - 1:00 AM), max 16 items."
+        },
+        "closedDays": {
+          "type": "array",
+          "description": "List of closed date keys in YYYY-MM-DD format (Asia/Baghdad), max 30 items."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last settings update."
+        }
+      },
+      "required": [
+        "shopName",
+        "shopAddr",
+        "shopPhone",
+        "bookableDays",
+        "capacity",
+        "workingHours",
+        "closedDays",
+        "updatedAt"
+      ]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Private profile and active booking pointer for a single anonymous customer (PII isolated to owner and barber).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the customer."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Customer full name."
+        },
+        "addr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Customer address."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 30,
+          "description": "Customer phone number."
+        },
+        "activeBookingId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Document ID of the customer's current booking, or empty string if none."
+        },
+        "activeSlotId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 13,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2}_\\d{2})?$",
+          "description": "Slot ID (YYYY-MM-DD_HH) of the current booking, or empty string if none."
+        },
+        "activeDay": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+          "description": "Baghdad date key (YYYY-MM-DD) of the current booking, or empty string if none."
+        },
+        "activeHour": {
+          "type": "integer",
+          "description": "Hour integer (9..24) of the current booking, or 0 if none."
+        },
+        "activeBookingTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Exact UTC timestamp corresponding to the booking start in Asia/Baghdad (epoch when empty)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "addr",
+        "phone",
+        "activeBookingId",
+        "activeSlotId",
+        "activeDay",
+        "activeHour",
+        "activeBookingTime",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SlotCounter": {
+      "title": "SlotCounter",
+      "description": "Non-PII aggregate booking count per date and hour so customers only see remaining availability.",
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Date key in Asia/Baghdad timezone (YYYY-MM-DD)."
+        },
+        "hour": {
+          "type": "integer",
+          "description": "Hourly slot integer (9 to 24)."
+        },
+        "count": {
+          "type": "integer",
+          "description": "Current number of active bookings in this hour (0 to 10, capped by shop capacity)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last atomic count change."
+        }
+      },
+      "required": ["day", "hour", "count", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Individual appointment containing customer PII; readable only by the owning customer and the verified barber.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deterministic booking document ID: {customerUid}_{slotId}."
+        },
+        "customerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the customer who owns this booking."
+        },
+        "slotId": {
+          "type": "string",
+          "minLength": 13,
+          "maxLength": 13,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}_\\d{2}$",
+          "description": "Slot document ID ({day}_{HH})."
+        },
+        "day": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Date key in Asia/Baghdad timezone (YYYY-MM-DD)."
+        },
+        "hour": {
+          "type": "integer",
+          "description": "Hourly slot integer (9 to 24)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Snapshot of customer name."
+        },
+        "addr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Snapshot of customer address."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 30,
+          "description": "Snapshot of customer phone number."
+        },
+        "bookingTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Exact UTC timestamp corresponding to the booking start in Asia/Baghdad."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when booking was created."
+        }
+      },
+      "required": [
+        "id",
+        "customerUid",
+        "slotId",
+        "day",
+        "hour",
+        "name",
+        "addr",
+        "phone",
+        "bookingTime",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/config/shop": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Singleton shop configuration document read by customers and barber, writable only by the verified barber."
+    },
+    "/customers/{uid}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Customer PII profile and active booking pointer, strictly isolated to owning customer and barber."
+    },
+    "/slots/{slotId}": {
+      "schema": { "$ref": "#/entities/SlotCounter" },
+      "description": "Publicly-authenticated non-PII slot counters updated atomically alongside bookings."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Individual appointment documents containing PII, readable only by owner (get) or barber (get/list)."
+    }
+  }
+}

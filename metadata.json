@@ -1,0 +1,6 @@
+{
+  "name": "سەرتاشخانەی العلاق",
+  "description": "نۆرەگرتنی ئۆنلاین بۆ سەرتاشخانەی العلاق",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

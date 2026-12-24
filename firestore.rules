@@ -1,0 +1,399 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 150
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string
+        && uid.size() >= 1
+        && uid.size() <= 128
+        && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDayKey(day) {
+      return day is string
+        && day.size() == 10
+        && day.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidSlotId(slotId) {
+      return slotId is string
+        && slotId.size() == 13
+        && slotId.matches('^\\d{4}-\\d{2}-\\d{2}_\\d{2}$');
+    }
+
+    function formatSlotId(day, hour) {
+      return day + '_' + (hour < 10 ? '0' : '') + string(hour);
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Single authorized barber account (strict verified email check)
+    function isBarber() {
+      return isSignedIn()
+        && request.auth.token.email == 'barberhalaq997@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Timezone helpers: Asia/Baghdad is permanently UTC+03:00 (no DST)
+    function dayTimestampUtc(day) {
+      return timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10]));
+    }
+
+    function bookingStartUtc(day, hour) {
+      return dayTimestampUtc(day) + duration.value(hour - 3, 'h');
+    }
+
+    function baghdadTodayLocal() {
+      return timestamp.date(
+        (request.time + duration.value(3, 'h')).year(),
+        (request.time + duration.value(3, 'h')).month(),
+        (request.time + duration.value(3, 'h')).day()
+      );
+    }
+
+    // Shop config defaults when /config/shop has not been written yet
+    function shopExists() {
+      return exists(/databases/$(database)/documents/config/shop);
+    }
+
+    function shopData() {
+      return get(/databases/$(database)/documents/config/shop).data;
+    }
+
+    function shopCap() {
+      return shopExists() ? shopData().capacity : 2;
+    }
+
+    function shopBookableDays() {
+      return shopExists() ? shopData().bookableDays : 2;
+    }
+
+    function shopWorkingHours() {
+      return shopExists()
+        ? shopData().workingHours
+        : [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+    }
+
+    function shopClosedDays() {
+      return shopExists() ? shopData().closedDays : [];
+    }
+
+    function isDayInBookableWindow(day) {
+      return dayTimestampUtc(day) >= baghdadTodayLocal() + duration.value(1, 'd')
+        && dayTimestampUtc(day) <= baghdadTodayLocal() + duration.value(shopBookableDays(), 'd');
+    }
+
+    function isSlotBookable(day, hour) {
+      return isDayInBookableWindow(day)
+        && !(day in shopClosedDays())
+        && (hour in shopWorkingHours())
+        && bookingStartUtc(day, hour) > request.time;
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidShopConfig(data) {
+      return data.keys().hasAll([
+          'shopName', 'shopAddr', 'shopPhone', 'bookableDays',
+          'capacity', 'workingHours', 'closedDays', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopName', 'shopAddr', 'shopPhone', 'bookableDays',
+          'capacity', 'workingHours', 'closedDays', 'updatedAt'
+        ])
+        && data.shopName is string && data.shopName.size() <= 80
+        && data.shopAddr is string && data.shopAddr.size() <= 160
+        && data.shopPhone is string && data.shopPhone.size() <= 30
+        && data.bookableDays is int && data.bookableDays >= 1 && data.bookableDays <= 5
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 10
+        && data.workingHours is list
+        && data.workingHours.size() <= 16
+        && data.workingHours.hasOnly([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24])
+        && data.closedDays is list
+        && data.closedDays.size() <= 30
+        && (data.closedDays.size() == 0 || (data.closedDays[0] is string && data.closedDays[0].size() == 10))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCustomer(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'name', 'addr', 'phone',
+          'activeBookingId', 'activeSlotId', 'activeDay', 'activeHour',
+          'activeBookingTime', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'addr', 'phone',
+          'activeBookingId', 'activeSlotId', 'activeDay', 'activeHour',
+          'activeBookingTime', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidUid(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.addr is string && data.addr.size() >= 1 && data.addr.size() <= 160
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 30
+        && data.activeBookingId is string && data.activeBookingId.size() <= 150 && data.activeBookingId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.activeSlotId is string && data.activeSlotId.size() <= 13 && data.activeSlotId.matches('^(\\d{4}-\\d{2}-\\d{2}_\\d{2})?$')
+        && data.activeDay is string && data.activeDay.size() <= 10 && data.activeDay.matches('^(\\d{4}-\\d{2}-\\d{2})?$')
+        && data.activeHour is int && (data.activeHour == 0 || (data.activeHour >= 9 && data.activeHour <= 24))
+        && data.activeBookingTime is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSlot(data, slotId) {
+      return data.keys().hasAll(['day', 'hour', 'count', 'updatedAt'])
+        && data.keys().hasOnly(['day', 'hour', 'count', 'updatedAt'])
+        && isValidDayKey(data.day)
+        && data.hour is int && data.hour >= 9 && data.hour <= 24
+        && formatSlotId(data.day, data.hour) == slotId
+        && data.count is int && data.count >= 0 && data.count <= 10
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'customerUid', 'slotId', 'day', 'hour',
+          'name', 'addr', 'phone', 'bookingTime', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'customerUid', 'slotId', 'day', 'hour',
+          'name', 'addr', 'phone', 'bookingTime', 'createdAt'
+        ])
+        && data.id == bookingId
+        && isValidUid(data.customerUid)
+        && isValidSlotId(data.slotId)
+        && isValidDayKey(data.day)
+        && data.hour is int && data.hour >= 9 && data.hour <= 24
+        && data.slotId == formatSlotId(data.day, data.hour)
+        && data.id == data.customerUid + '_' + data.slotId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.addr is string && data.addr.size() >= 1 && data.addr.size() <= 160
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 30
+        && data.bookingTime is timestamp
+        && data.bookingTime == bookingStartUtc(data.day, data.hour)
+        && data.createdAt == request.time;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /config/shop
+    // Public read-only shop header & schedule; barber-only write.
+    // ---------------------------------------------------------
+    match /config/shop {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isBarber() && isValidShopConfig(incoming());
+      allow update: if isBarber()
+        && isValidShopConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopName', 'shopAddr', 'shopPhone', 'bookableDays',
+          'capacity', 'workingHours', 'closedDays', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /customers/{uid}
+    // Strict PII isolation: only owning customer or barber can get.
+    // ---------------------------------------------------------
+    match /customers/{uid} {
+      allow get: if isValidUid(uid) && (isOwner(uid) || isBarber());
+      allow list: if false;
+
+      allow create: if isOwner(uid)
+        && isValidUid(uid)
+        && isValidCustomer(incoming(), uid)
+        && incoming().activeBookingId == ''
+        && incoming().activeSlotId == ''
+        && incoming().activeDay == ''
+        && incoming().activeHour == 0
+        && incoming().activeBookingTime <= request.time
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidUid(uid)
+        && isValidCustomer(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Owner edits contact details (name, addr, phone)
+          (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'addr', 'phone', 'updatedAt']))
+          // Action 2: Owner books a single new upcoming appointment atomically
+          || (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeBookingId', 'activeSlotId', 'activeDay', 'activeHour', 'activeBookingTime', 'updatedAt'
+            ])
+            && (existing().activeBookingId == '' || existing().activeBookingTime <= request.time)
+            && incoming().activeBookingId != ''
+            && isValidDayKey(incoming().activeDay)
+            && incoming().activeHour >= 9
+            && incoming().activeHour <= 24
+            && incoming().activeBookingId == uid + '_' + incoming().activeSlotId
+            && incoming().activeSlotId == formatSlotId(incoming().activeDay, incoming().activeHour)
+            && incoming().activeBookingTime == bookingStartUtc(incoming().activeDay, incoming().activeHour)
+            && incoming().activeBookingTime > request.time
+            && !exists(/databases/$(database)/documents/bookings/$(incoming().activeBookingId))
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId)).data.customerUid == uid
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId)).data.slotId == incoming().activeSlotId)
+          // Action 3: Owner clears pointer while cancelling their own booking atomically
+          || (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeBookingId', 'activeSlotId', 'activeDay', 'activeHour', 'activeBookingTime', 'updatedAt'
+            ])
+            && existing().activeBookingId != ''
+            && incoming().activeBookingId == ''
+            && incoming().activeSlotId == ''
+            && incoming().activeDay == ''
+            && incoming().activeHour == 0
+            && incoming().activeBookingTime <= request.time
+            && exists(/databases/$(database)/documents/bookings/$(existing().activeBookingId))
+            && !existsAfter(/databases/$(database)/documents/bookings/$(existing().activeBookingId)))
+          // Action 4: Barber clears pointer while cancelling customer's active booking atomically
+          || (isBarber()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeBookingId', 'activeSlotId', 'activeDay', 'activeHour', 'activeBookingTime', 'updatedAt'
+            ])
+            && existing().activeBookingId != ''
+            && incoming().activeBookingId == ''
+            && incoming().activeSlotId == ''
+            && incoming().activeDay == ''
+            && incoming().activeHour == 0
+            && incoming().activeBookingTime <= request.time
+            && exists(/databases/$(database)/documents/bookings/$(existing().activeBookingId))
+            && !existsAfter(/databases/$(database)/documents/bookings/$(existing().activeBookingId)))
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /slots/{slotId}
+    // Non-PII counters only; synchronized atomically with /bookings.
+    // ---------------------------------------------------------
+    match /slots/{slotId} {
+      allow get: if isSignedIn() && isValidSlotId(slotId);
+      allow list: if isSignedIn() && resource.data.day is string && resource.data.day.size() == 10;
+
+      allow create: if isSignedIn()
+        && isValidSlotId(slotId)
+        && isValidSlot(incoming(), slotId)
+        && incoming().count == 1
+        && incoming().count <= shopCap()
+        && isSlotBookable(incoming().day, incoming().hour)
+        && !exists(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId))
+        && existsAfter(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId))
+        && getAfter(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId)).data.customerUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidSlotId(slotId)
+        && isValidSlot(incoming(), slotId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
+        && incoming().day == existing().day
+        && incoming().hour == existing().hour
+        && (
+          // Action 1: Customer atomically increments count by 1 when booking
+          (incoming().count == existing().count + 1
+            && incoming().count <= shopCap()
+            && isSlotBookable(incoming().day, incoming().hour)
+            && !exists(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId))
+            && existsAfter(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId))
+            && getAfter(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId)).data.customerUid == request.auth.uid)
+          // Action 2: Customer atomically decrements count by 1 when cancelling own booking
+          || (incoming().count == existing().count - 1
+            && incoming().count >= 0
+            && exists(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId))
+            && !existsAfter(/databases/$(database)/documents/bookings/$(request.auth.uid + '_' + slotId)))
+          // Action 3: Barber atomically decrements count by 1 when cancelling any booking
+          || (isBarber()
+            && incoming().count == existing().count - 1
+            && incoming().count >= 0)
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /bookings/{bookingId}
+    // Contains customer PII: owner can get/create/delete own;
+    // ONLY barber can list all or delete any booking.
+    // ---------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId)
+        && (isBarber() || (isSignedIn() && existing().customerUid == request.auth.uid));
+
+      allow list: if isBarber();
+
+      allow create: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().customerUid == request.auth.uid
+        && isSlotBookable(incoming().day, incoming().hour)
+        // Must have a saved customer profile with no upcoming active booking
+        && exists(/databases/$(database)/documents/customers/$(request.auth.uid))
+        && (
+          get(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeBookingId == ''
+          || get(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeBookingTime <= request.time
+        )
+        // Atomically update customer's active booking pointer
+        && getAfter(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeBookingId == bookingId
+        && getAfter(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeSlotId == incoming().slotId
+        && getAfter(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeDay == incoming().day
+        && getAfter(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeHour == incoming().hour
+        && getAfter(/databases/$(database)/documents/customers/$(request.auth.uid)).data.activeBookingTime == incoming().bookingTime
+        // Atomically create or increment slot counter within capacity
+        && existsAfter(/databases/$(database)/documents/slots/$(incoming().slotId))
+        && getAfter(/databases/$(database)/documents/slots/$(incoming().slotId)).data.count <= shopCap()
+        && (
+          (!exists(/databases/$(database)/documents/slots/$(incoming().slotId))
+            && getAfter(/databases/$(database)/documents/slots/$(incoming().slotId)).data.count == 1)
+          || (exists(/databases/$(database)/documents/slots/$(incoming().slotId))
+            && getAfter(/databases/$(database)/documents/slots/$(incoming().slotId)).data.count
+              == get(/databases/$(database)/documents/slots/$(incoming().slotId)).data.count + 1)
+        );
+
+      allow update: if false;
+
+      allow delete: if isValidId(bookingId)
+        && (isBarber() || (isSignedIn() && existing().customerUid == request.auth.uid))
+        // Atomically decrement slot counter
+        && exists(/databases/$(database)/documents/slots/$(existing().slotId))
+        && existsAfter(/databases/$(database)/documents/slots/$(existing().slotId))
+        && getAfter(/databases/$(database)/documents/slots/$(existing().slotId)).data.count
+          == get(/databases/$(database)/documents/slots/$(existing().slotId)).data.count - 1
+        // Atomically clear customer activeBookingId if it points to this booking
+        && (
+          !exists(/databases/$(database)/documents/customers/$(existing().customerUid))
+          || get(/databases/$(database)/documents/customers/$(existing().customerUid)).data.activeBookingId != bookingId
+          || getAfter(/databases/$(database)/documents/customers/$(existing().customerUid)).data.activeBookingId == ''
+        );
+    }
+  }
+}
